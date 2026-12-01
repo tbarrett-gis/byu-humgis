@@ -1,5 +1,5 @@
 /* =============================================================================
-   COMMUNITY HEALTH INDEX — theme + layout
+   OVERALL HEALTH INDEX — theme + layout
 
    Palette note: the choropleth ramp runs orange -> blue, deliberately. Orange
    and blue remain distinguishable under deuteranopia, protanopia and
@@ -72,27 +72,13 @@ header h1 { font-size: 16px; margin: 0; font-weight: 700; letter-spacing: -0.015
   display: flex; margin-left: 6px;
   border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
 }
+.country-tabs[hidden] { display: none; }
 .country-tabs button {
   font: inherit; font-size: 13px; font-weight: 700; padding: 7px 16px;
   background: var(--panel); color: var(--ink-soft); border: none; cursor: pointer;
 }
 .country-tabs button.active { background: var(--ink); color: var(--panel); }
 .country-tabs button:not(.active):hover { background: var(--accent-soft); color: var(--ink); }
-
-.hdr-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
-#data-status {
-  font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
-  border: 1px solid var(--line); color: var(--ink-soft); white-space: nowrap;
-}
-#data-status.live  { border-color: #7FA88A; color: #3F6B4C; }
-#data-status.baked { border-color: var(--c4); color: var(--c5); }
-
-#save-btn {
-  font: inherit; font-size: 12px; font-weight: 700; padding: 7px 12px;
-  background: var(--accent); color: #fff; border: none; border-radius: 8px; cursor: pointer;
-}
-#save-btn:hover:not(:disabled) { filter: brightness(1.15); }
-#save-btn:disabled { opacity: 0.45; cursor: default; }
 
 #banner {
   display: none; padding: 8px 20px; font-size: 12px; flex: none;
@@ -272,12 +258,6 @@ header h1 { font-size: 16px; margin: 0; font-weight: 700; letter-spacing: -0.015
 /* A category with no data yet: kept in place, visibly null, never hidden. */
 .cat-row.absent .cat-val { color: var(--ink-faint); font-weight: 600; font-size: 13px; }
 .cat-row.absent .cat-name { color: var(--ink-soft); }
-.cat-empty {
-  margin: 0; font-size: 11.5px; line-height: 1.5;
-  color: var(--warn); background: var(--warn-soft);
-  border-radius: 6px; padding: 8px 10px;
-}
-
 .map-btn {
   font: inherit; font-size: 11px; font-weight: 700; margin-top: 10px;
   padding: 6px 11px; border-radius: 7px; cursor: pointer;
@@ -300,15 +280,32 @@ header h1 { font-size: 16px; margin: 0; font-weight: 700; letter-spacing: -0.015
   white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 .dim { color: var(--ink-faint); font-weight: 400; }
-.ind-note {
-  margin: 7px 0 0; font-size: 10.5px; line-height: 1.45;
-  color: var(--warn); background: var(--warn-soft);
-  border-radius: 5px; padding: 5px 7px;
+.planned { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+.planned ul { margin: 6px 0 0; padding-left: 18px; font-size: 12px; line-height: 1.6; color: var(--ink-soft); }
+
+/* -------------------------------------------------------------- data flags */
+
+.flag {
+  width: 18px; height: 18px; padding: 0; margin-left: 6px;
+  border: none; border-radius: 50%; cursor: help; vertical-align: middle;
+  font-family: inherit; font-size: 12px; font-weight: 800; line-height: 18px;
+  text-align: center; color: #fff;
 }
-.sub-note {
-  margin: 10px 0 2px; font-size: 10.5px; font-style: italic;
-  color: var(--ink-faint); line-height: 1.45;
+.flag-error      { background: #C62828; }
+.flag-suggestion { background: #F08C00; color: var(--ink); }
+.flag:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+#flag-tip {
+  position: fixed; z-index: 50; width: 320px; max-width: calc(100vw - 16px);
+  padding: 11px 13px; pointer-events: none;
+  background: var(--panel); border: 1px solid var(--line); border-left: 4px solid;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.18); font-size: 12px; line-height: 1.5;
 }
+#flag-tip.flag-tip-error      { border-left-color: #C62828; }
+#flag-tip.flag-tip-suggestion { border-left-color: #F08C00; }
+#flag-tip p { margin: 2px 0 9px; color: var(--ink-soft); }
+#flag-tip p:last-child { margin-bottom: 0; }
+.flag-kind { margin-bottom: 6px; font-size: 11px; color: var(--ink-soft); }
 
 /* --------------------------------------------------------- maplibre chrome */
 

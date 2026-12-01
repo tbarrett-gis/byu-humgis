@@ -1,5 +1,5 @@
 /* =============================================================================
-   APP — config loading, map wiring, sidebar rendering, portable-copy export.
+   APP — config loading, map wiring, sidebar rendering, data flags.
    Depends on core-logic.js (pure scoring) and maplibre-gl.js, both loaded first.
    ============================================================================= */
 
@@ -89,10 +89,7 @@ function scoresOf(){ return state.scores[state.country]; }
 /* -----------------------------------------------------------------------------
    BASEMAP
    -----------------------------------------------------------------------------
-   Vector, not raster. A raster basemap is soft on a high-DPI screen because the
-   tile is a fixed-resolution image, and there is no @2x variant of Esri's canvas
-   to fix that — its labels were visibly blurry. Vector tiles re-render text at
-   device resolution, so labels stay sharp at any zoom or pixel ratio.
+   OpenFreeMap vector tiles, which stay sharp at any zoom or pixel ratio.
 
    The earlier slowness was never "vector tiles are slow", it was one specific
    band of zooms. Measured from Asia:
@@ -103,46 +100,9 @@ function scoresOf(){ return state.scores[state.country]; }
    Only the world view is expensive. Every zoom this map actually uses is cheap.
    The fix was therefore to stop the camera from ever passing through z2-4 (see
    fitTo), not to abandon vector tiles.
-
-   Switch by changing BASEMAP to another key in BASEMAPS. Nothing else changes.
    -------------------------------------------------------------------------- */
 
-var ESRI_CANVAS = 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/';
-
-var BASEMAPS = {
-  // Default. Pale and near-monochrome, so it stays out of the choropleth's way.
-  'openfreemap-positron': {
-    label: 'OpenFreeMap positron',
-    style: 'https://tiles.openfreemap.org/styles/positron'
-  },
-
-  // Fallback with no OpenFreeMap dependency. Raster, so labels are softer, and
-  // its ocean carries a lavender cast — `raster-saturation: -1` strips that out.
-  'esri-light-gray': {
-    label: 'Esri light gray canvas',
-    style: {
-      version: 8,
-      sources: {
-        'basemap': {
-          type: 'raster', tileSize: 256, maxzoom: 16,
-          attribution: 'Tiles &copy; Esri',
-          tiles: [ESRI_CANVAS + 'World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}']
-        },
-        'basemap-labels': {
-          type: 'raster', tileSize: 256, maxzoom: 16,
-          tiles: [ESRI_CANVAS + 'World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}']
-        }
-      },
-      layers: [
-        { id: 'basemap', type: 'raster', source: 'basemap',
-          paint: { 'raster-saturation': -1, 'raster-contrast': -0.12 } },
-        { id: 'basemap-labels', type: 'raster', source: 'basemap-labels' }
-      ]
-    }
-  }
-};
-
-var BASEMAP = 'openfreemap-positron';
+var BASEMAP_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 
 /** First enabled country, read before the map is built so the initial camera
     starts on real data instead of rendering a whole globe nobody asked for. */
@@ -158,7 +118,7 @@ var startView = firstCountryView();
 
 var map = new maplibregl.Map({
   container: 'map',
-  style: BASEMAPS[BASEMAP].style,
+  style: BASEMAP_STYLE,
   center: startView.center,
   zoom: startView.zoom,
   // Tiles pop in rather than cross-fading. On a slow link the fade reads as lag.
@@ -196,35 +156,20 @@ var popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offs
 
 /* --------------------------------------------------------------- loading -- */
 
-/**
- * The schema arrives as a global set by config/indicators.js, which is loaded
- * as a plain <script> tag. It is deliberately NOT fetched: a browser refuses to
- * fetch() a local file from a page opened over file://, and that single request
- * was the only thing stopping index.html from working with a double-click.
- */
+/** The schema, flags and data are plain <script> globals, so nothing is fetched. */
 function loadConfig(){
   if (!window.CHI_CONFIG){
-    throw new Error('config/indicators.js did not load, so there is no schema to ' +
-      'read. Check that the file sits next to index.html in a config/ folder and ' +
-      'that it still ends with a semicolon.');
+    throw new Error('config/indicators.js did not load. Check the file for a typo.');
   }
   return window.CHI_CONFIG;
 }
 
 function loadCountry(c){
-  if (window.__BAKED__ && window.__BAKED__[c.id]){
-    return Promise.resolve({ id: c.id, geo: window.__BAKED__[c.id], source: 'baked' });
+  var g = window.CHI_DATA && window.CHI_DATA[c.id];
+  if (!g || !g.features || !g.features.length){
+    throw new Error('data/' + c.id + '.js did not load. Run scripts/build_data.py to rebuild it.');
   }
-  var url = c.service + '/query?where=1%3D1&outFields=*&f=geojson' +
-            '&geometryPrecision=4&maxAllowableOffset=0.003';
-  return fetch(url).then(function(r){
-    if (!r.ok) throw new Error('HTTP ' + r.status + ' from the ' + c.label + ' service');
-    return r.json();
-  }).then(function(g){
-    if (g.error) throw new Error(c.label + ' service error: ' + JSON.stringify(g.error));
-    if (!g.features || !g.features.length) throw new Error(c.label + ' service returned no features');
-    return { id: c.id, geo: g, source: 'live' };
-  });
+  return g;
 }
 
 /** Resolve domains, assign feature ids, and score every region once. */
@@ -245,7 +190,7 @@ function computeCountry(id){
 
   c.activeCategories = activeCategories(SCHEMA, c);
   if (missing.length){
-    console.warn('[CHI] ' + c.label + ': fields absent from the service and excluded: ' + missing.join(', '));
+    console.warn('[CHI] ' + c.label + ': columns missing from the data and excluded: ' + missing.join(', '));
     c.missingFields = missing;
   }
 }
@@ -288,7 +233,7 @@ function layerValue(fid, props){
 
 function layerTitle(){
   var kind = layerKind();
-  if (kind === 'composite') return 'Community Health Index';
+  if (kind === 'composite') return 'Overall Health Index';
   if (kind === 'category') return SCHEMA.catById[layerId()].label;
   var ind = currentIndicator();
   return ind ? ind.label : 'Unknown layer';
@@ -312,15 +257,11 @@ function colorFor(g){
   return ramp[ramp.length - 1];
 }
 
-/**
- * Id of the first label layer, so the choropleth can be inserted beneath it.
- * Works for both basemap kinds: a raster reference layer (Esri) or the first
- * symbol layer in a vector style (OpenFreeMap).
- */
+/** Id of the first label layer, so the choropleth can be inserted beneath it. */
 function labelLayerId(){
   var layers = map.getStyle().layers || [];
   for (var i = 0; i < layers.length; i++){
-    if (layers[i].id === 'basemap-labels' || layers[i].type === 'symbol') return layers[i].id;
+    if (layers[i].type === 'symbol') return layers[i].id;
   }
   return undefined;   // no labels found: append on top
 }
@@ -457,7 +398,7 @@ function renderLegend(){
  *
  * Deliberately `easeTo` and not `fitBounds`/`flyTo`. MapLibre's flight curve
  * zooms OUT to frame both the start and the destination before zooming back in
- * — flying Guatemala to Nigeria passed through the world view and pulled 1.3 MB
+ * — flying between countries passed through the world view and pulled 1.3 MB
  * planet tiles the whole way, which is what made the switch take five seconds.
  *
  * `easeTo` interpolates zoom linearly between the current and target zoom, so a
@@ -531,6 +472,7 @@ function allValues(catId){
 function isActiveLayer(key){ return state.layerKey === key; }
 
 function renderSidebar(){
+  hideFlag();
   var c = cfg();
   var sel = state.selectedId;
   var props = sel == null ? null : geo().features[sel].properties;
@@ -589,12 +531,12 @@ function scoreBlockHtml(sel, score){
 
   return '<div class="block score-block' + (isActiveLayer(LAYER_COMPOSITE) ? ' on-map' : '') + '"' +
       ' onclick="setLayer(\'' + LAYER_COMPOSITE + '\')" title="Map the composite index">' +
-    '<div class="sb-label">Community Health Index' +
+    '<div class="sb-label">Overall Health Index' +
       (isActiveLayer(LAYER_COMPOSITE) ? '<span class="chip">on map</span>' : '') + '</div>' +
     '<div class="score-value">' + fmt(v) + '</div>' +
     '<div class="sb-sub">' +
       (sel == null
-        ? 'National average across ' + values.length + ' ' + esc(c.unitPlural)
+        ? 'Average across ' + values.length + ' ' + esc(c.unitPlural)
         : 'Equal-weight mean of ' + nCats + ' categories' +
           (rescaled ? ' · raw score ' + fmt(score.compositeRaw) : '')) +
       ' · higher is healthier</div>' +
@@ -608,7 +550,7 @@ function scoreBlockHtml(sel, score){
     (sel == null
       ? ''
       : '<div class="sb-sub">Healthier conditions than <b>' + pct + '%</b> of ' +
-        esc(c.label) + ' ' + esc(c.unitPlural) + ' · national average ' + fmt(avg) + '</div>') +
+        esc(c.label) + ' ' + esc(c.unitPlural) + ' · state average ' + fmt(avg) + '</div>') +
   '</div>';
 }
 
@@ -622,14 +564,12 @@ function categoriesHtml(sel, score){
   var c = cfg();
   var html = '<div class="block"><div class="sb-label">Index categories</div>';
 
-  // Every category in the schema is rendered for every country, always. A
-  // country with no data for one still shows the row, marked null, so the
-  // shared spine stays visible and the gap is a stated fact rather than an
-  // absence the reader has to notice.
+  // Every category is always shown. One with too few variables has no score
+  // ("Not Enough Data"), but still expands to show the variables it does have.
   SCHEMA.categories.forEach(function(cat){
-    var inCountry = c.indicators.filter(function(i){ return i.category === cat.id && !i.missing; });
+    var inCountry = categoryIndicators(c, cat.id);
     var open = !!state.openCategories[cat.id];
-    var hasData = inCountry.length > 0;
+    var hasData = isScoredCategory(SCHEMA, c, cat.id);
     var key = 'cat:' + cat.id;
 
     var avg = hasData ? nationalMean(cat.id) : null;
@@ -648,7 +588,7 @@ function categoriesHtml(sel, score){
           '<div class="cat-head">' +
             '<span class="cat-caret" aria-hidden="true"></span>' +
             '<span class="cat-name">' + esc(cat.label) + '</span>' +
-            '<span class="cat-val">' + (hasData ? fmt(v) : 'null') + '</span>' +
+            '<span class="cat-val">' + (hasData ? fmt(v) : 'Not Enough Data') + '</span>' +
           '</div>' +
           (hasData
             ? trackHtml(v, sel == null ? null : avg)
@@ -666,11 +606,15 @@ function categoriesHtml(sel, score){
                   '<button class="map-btn' + (isActiveLayer(key) ? ' active' : '') + '"' +
                     ' onclick="setLayer(\'' + key + '\')">' +
                     (isActiveLayer(key) ? '\u2713 Shown on map' : 'Show this category on the map') +
-                  '</button>' +
-                  indicatorsHtml(inCountry, sel)
-                : '<p class="cat-empty">No indicators for this category are published for ' +
-                  esc(c.label) + ' yet. The category is kept in place and scored as ' +
-                  'null, so it can be filled in without restructuring the index.</p>') +
+                  '</button>'
+                : '<p class="cat-note">' + (inCountry.length
+                    ? 'A category needs at least ' + SCHEMA.scoring.minIndicatorsPerCategory +
+                      ' variables to be scored, so this one isn\u2019t included in the overall ' +
+                      'index. You can still map its variable.'
+                    : 'Data forthcoming. This category isn\u2019t included in the overall index yet.') +
+                  '</p>') +
+              (inCountry.length ? indicatorsHtml(inCountry, sel) : '') +
+              plannedHtml(c.planned[cat.id]) +
             '</div>'
           : '') +
       '</div>';
@@ -679,24 +623,20 @@ function categoriesHtml(sel, score){
   return html + '</div>';
 }
 
-/** Indicator rows inside an expanded category. */
+/** Variables the client wants that have no data yet. */
+function plannedHtml(list){
+  if (!list || !list.length) return '';
+  return '<div class="planned"><div class="sb-label">Planned indicators</div><ul>' +
+    list.map(function(name){ return '<li>' + esc(name) + '</li>'; }).join('') + '</ul></div>';
+}
+
+/** Variable rows inside an expanded category. */
 function indicatorsHtml(list, sel){
   var g = geo();
   var props = sel == null ? null : g.features[sel].properties;
-
-  // Group by sub-composite so shared slots are visibly shared, matching how
-  // they are actually scored.
   var html = '<div class="ind-list">';
-  var seenSub = {};
 
   list.forEach(function(ind){
-    if (ind.sub && !seenSub[ind.sub]){
-      seenSub[ind.sub] = true;
-      html += '<p class="sub-note">The ' +
-        esc(list.filter(function(i){ return i.sub === ind.sub; }).length) +
-        ' indicators below are averaged together and count as one slot.</p>';
-    }
-
     var key = 'ind:' + ind.f;
     var raw = sel == null
       ? meanOf(g.features.map(function(f){ return f.properties[ind.f]; }))
@@ -710,11 +650,10 @@ function indicatorsHtml(list, sel){
         ' onclick="setLayer(\'' + key + '\')" title="Map this indicator">' +
         '<div class="ind-head">' +
           '<span class="ind-name">' + esc(ind.label) +
-            (ind.invert ? ' <span class="dim">(lower is better)</span>' : '') + '</span>' +
+            (ind.invert ? ' <span class="dim">(lower is better)</span>' : '') + flagsHtml(ind) + '</span>' +
           '<span class="ind-raw">' + fmt(raw, ind.unit) + '</span>' +
         '</div>' +
         trackHtml(gv == null ? null : gv * 100, sel == null ? null : (natG == null ? null : natG * 100)) +
-        (ind.note ? '<p class="ind-note">⚑ ' + esc(ind.note) + '</p>' : '') +
       '</div>';
   });
 
@@ -741,7 +680,7 @@ function contextHtml(props){
     html +=
       '<div class="ind-row ctx' + (isActiveLayer(key) ? ' on-map' : '') + '"' +
         ' onclick="setLayer(\'' + key + '\')" title="Map this indicator">' +
-        '<div class="ind-head"><span class="ind-name">' + esc(ind.label) + '</span>' +
+        '<div class="ind-head"><span class="ind-name">' + esc(ind.label) + flagsHtml(ind) + '</span>' +
         '<span class="ind-raw">' + fmt(raw, ind.unit) + '</span></div>' +
         '<div class="track ctx-track"><div class="tk-mark" style="left:' + (frac * 100) + '%"></div></div>' +
         '<div class="track-caption"><span>' + fmt(span[0], ind.unit) + '</span>' +
@@ -751,6 +690,72 @@ function contextHtml(props){
 
   return html + '</div>';
 }
+
+/* ------------------------------------------------------------- data flags -- */
+// Round "!" buttons for data review, defined in config/data-flags.js.
+// Red = a value looks wrong. Orange = something to confirm or decide.
+
+var FLAGS_ON = new URLSearchParams(location.search).get('flags') !== 'off';
+
+/** At most one red and one orange button per variable; each lists all its notes. */
+function flagsHtml(ind){
+  if (!FLAGS_ON) return '';
+  var all = ((window.CHI_FLAGS || {})[state.country] || []).filter(function(f){
+    return f.fields.indexOf(ind.f) !== -1;
+  });
+  return ['error', 'suggestion'].map(function(level){
+    var count = all.filter(function(f){ return f.level === level; }).length;
+    if (!count) return '';
+    var name = level === 'error' ? 'Possible data error' : 'Data suggestion';
+    return '<button type="button" class="flag flag-' + level + '" data-field="' + esc(ind.f) +
+      '" data-level="' + level + '" aria-describedby="flag-tip" aria-label="' +
+      esc(name + ': ' + ind.label) + '" onclick="event.stopPropagation()">!</button>';
+  }).join('');
+}
+
+// One tooltip on <body>: inside the scrolling sidebar it would be cut off.
+var flagTip = document.createElement('div');
+flagTip.id = 'flag-tip';
+flagTip.setAttribute('role', 'tooltip');
+flagTip.hidden = true;
+document.body.appendChild(flagTip);
+
+function showFlag(btn){
+  var level = btn.dataset.level, field = btn.dataset.field;
+  flagTip.className = 'flag-tip-' + level;
+  flagTip.innerHTML =
+    '<div class="flag-kind">' + (level === 'error' ? 'Possible data error' : 'To confirm or decide') +
+      ' · <code>' + esc(field) + '</code></div>' +
+    window.CHI_FLAGS[state.country].filter(function(f){
+      return f.level === level && f.fields.indexOf(field) !== -1;
+    }).map(function(f){
+      return '<b>' + esc(f.title) + '</b><p>' + esc(f.detail) + '</p>';
+    }).join('');
+  flagTip.hidden = false;
+
+  var b = btn.getBoundingClientRect(), gap = 8;
+  var left = Math.min(b.left, window.innerWidth - flagTip.offsetWidth - gap);
+  var top = b.bottom + gap;
+  if (top + flagTip.offsetHeight > window.innerHeight - gap) top = b.top - flagTip.offsetHeight - gap;
+  flagTip.style.left = Math.max(gap, left) + 'px';
+  flagTip.style.top = Math.max(gap, top) + 'px';
+}
+function hideFlag(){ flagTip.hidden = true; }
+
+['mouseover', 'focusin', 'click'].forEach(function(type){
+  // Capture phase, because the button stops its click from reaching the row.
+  document.addEventListener(type, function(e){
+    var btn = e.target.closest && e.target.closest('.flag');
+    if (btn) showFlag(btn);
+    else if (type === 'click') hideFlag();
+  }, true);
+});
+['mouseout', 'focusout'].forEach(function(type){
+  document.addEventListener(type, function(e){
+    if (e.target.closest && e.target.closest('.flag')) hideFlag();
+  });
+});
+document.getElementById('sidebar').addEventListener('scroll', hideFlag);
 
 /* --------------------------------------------------------------- controls -- */
 
@@ -782,6 +787,7 @@ function setCountry(id){
 function buildTabs(){
   var el = document.getElementById('country-tabs');
   el.innerHTML = '';
+  el.hidden = SCHEMA.order.length < 2;      // nothing to switch between
   SCHEMA.order.forEach(function(id){
     var b = document.createElement('button');
     b.textContent = SCHEMA.countries[id].label;
@@ -797,105 +803,31 @@ document.addEventListener('keydown', function(e){
   if (e.key !== 'Escape' && e.key !== 'Esc') return;
   var t = e.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+  if (!flagTip.hidden){ hideFlag(); return; }
   if (state.selectedId == null) return;
   e.preventDefault();
   clearSelection();
 });
 
-/* --------------------------------------------------- portable-copy export -- */
-// A portable copy must survive with no server, so the exporter inlines every
-// referenced asset AND bakes in both the config and the fetched GeoJSON.
-
-// Reading the site's own assets needs fetch(), which a file:// page cannot do
-// against local files. Startup does not depend on this, so the failure is
-// captured here and only surfaced if someone presses the button.
-var PAGE_SRC_READY = (function(){
-  var clone = document.documentElement.cloneNode(true);
-  var refs = [];
-  Array.prototype.forEach.call(clone.querySelectorAll('link[rel="stylesheet"][href]'), function(el){
-    refs.push({ el: el, url: el.getAttribute('href'), kind: 'css' });
-  });
-  Array.prototype.forEach.call(clone.querySelectorAll('script[src]'), function(el){
-    refs.push({ el: el, url: el.getAttribute('src'), kind: 'js' });
-  });
-
-  return Promise.all(refs.map(function(r){
-    return fetch(r.url).then(function(res){
-      if (!res.ok) throw new Error(r.url + ' -> HTTP ' + res.status);
-      return res.text();
-    });
-  })).then(function(bodies){
-    refs.forEach(function(r, i){
-      var tag = clone.ownerDocument.createElement(r.kind === 'css' ? 'style' : 'script');
-      Array.prototype.forEach.call(r.el.attributes, function(a){
-        if (a.name !== 'src' && a.name !== 'href' && a.name !== 'rel') tag.setAttribute(a.name, a.value);
-      });
-      tag.textContent = bodies[i];
-      r.el.parentNode.replaceChild(tag, r.el);
-    });
-    return '<!DOCTYPE html>\n' + clone.outerHTML;
-  });
-})();
-PAGE_SRC_READY.catch(function(){ /* reported by the save button, not at load */ });
-
-document.getElementById('save-btn').onclick = function(){
-  var btn = this;
-  btn.disabled = true;
-  PAGE_SRC_READY.then(function(pageSrc){
-    // __color is a render artifact; strip it so the baked GeoJSON stays clean.
-    var clean = {};
-    Object.keys(state.data).forEach(function(k){
-      clean[k] = JSON.parse(JSON.stringify(state.data[k]));
-      clean[k].features.forEach(function(f){ delete f.properties.__color; });
-    });
-    // Only the GeoJSON needs baking. config/indicators.js is a <script src>, so
-    // the asset inliner above has already captured the schema verbatim.
-    var payload = 'window.__BAKED__=' + JSON.stringify(clean).replace(/<\//g, '<\\/') + ';';
-    var blob = new Blob([pageSrc.replace('/*__BAKED_DATA__*/', payload)], { type: 'text/html' });
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'community_health_index_PORTABLE.html';
-    a.click();
-    URL.revokeObjectURL(a.href);
-  }).catch(function(err){
-    alert('Could not build a portable copy.\n\n' + (err && err.message || err) +
-      (location.protocol === 'file:'
-        ? '\n\nThe page is open over file://, and a browser will not let a file:// ' +
-          'page read its own css/ and js/ files, which the export needs. Serve the ' +
-          'folder over http:// and press the button there — or use the single-file ' +
-          'build from build.py, which has nothing external left to read.'
-        : '\n\nCheck that css/ and js/ are reachable from this URL.'));
-  }).then(function(){ btn.disabled = false; });
-};
-
 /* ------------------------------------------------------------------- boot -- */
-
-var RAW_CONFIG = null;
 
 Promise.resolve()
   .then(function(){
-    RAW_CONFIG = loadConfig();
-    SCHEMA = resolveConfig(RAW_CONFIG);
+    SCHEMA = resolveConfig(loadConfig());
     if (!SCHEMA.order.length) throw new Error('No enabled countries in config/indicators.js.');
     stageDone('config');
 
-    return Promise.all([
-      Promise.all(SCHEMA.order.map(function(id){ return loadCountry(SCHEMA.countries[id]); })),
-      mapReady.then(function(){ stageDone('map'); })
-    ]);
-  })
-  .then(function(res){
-    var results = res[0];
-    results.forEach(function(r){ state.data[r.id] = r.geo; });
-    SCHEMA.order.forEach(computeCountry);
+    SCHEMA.order.forEach(function(id){
+      state.data[id] = loadCountry(SCHEMA.countries[id]);
+      computeCountry(id);
+    });
     stageDone('data');
-    clearTimeout(watchdog);
 
-    var status = document.getElementById('data-status');
-    var live = results.some(function(r){ return r.source === 'live'; });
-    status.textContent = live ? '● Live from ArcGIS Online' : '● Embedded data (portable copy)';
-    status.className = live ? 'live' : 'baked';
-    document.getElementById('save-btn').disabled = false;
+    return mapReady;
+  })
+  .then(function(){
+    stageDone('map');
+    clearTimeout(watchdog);
 
     var missing = SCHEMA.order
       .filter(function(id){ return SCHEMA.countries[id].missingFields; })
@@ -905,7 +837,7 @@ Promise.resolve()
     if (missing.length){
       var b = document.getElementById('banner');
       b.style.display = 'block';
-      b.textContent = '⚑ Configured fields not found in the service, excluded from scoring — ' + missing.join(' | ');
+      b.textContent = '⚑ Columns missing from the data and excluded from scoring: ' + missing.join(' | ');
     }
 
     state.country = SCHEMA.order[0];
@@ -918,21 +850,5 @@ Promise.resolve()
   })
   .catch(function(err){
     clearTimeout(watchdog);
-    console.error('[CHI] startup failed', err);
-    var msg = esc(String(err && err.message || err));
-    if (navigator.onLine === false){
-      msg = 'You appear to be offline. This page needs internet access to reach ' +
-            'the ArcGIS Online services and the basemap tiles. A portable copy ' +
-            '(“Save portable copy”) carries its own data and does not.';
-    } else if (/failed to fetch|networkerror|load failed/i.test(msg)){
-      msg = 'A network request was refused: <code>' + msg + '</code><br><br>' +
-            (location.protocol === 'file:'
-              ? 'The page is open over <code>file://</code>. The schema and code load ' +
-                'fine that way, so this is most likely the ArcGIS Online services ' +
-                'being unreachable — check your connection, or use a served copy.'
-              : 'Check that the ArcGIS Online feature services are reachable from ' +
-                'this machine; a firewall or proxy blocking services.arcgis.com ' +
-                'produces exactly this error.');
-    }
-    fail(msg);
+    fail(esc(String(err && err.message || err)));
   });

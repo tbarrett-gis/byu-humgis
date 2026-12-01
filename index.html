@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Community Health Index</title>
+<title>Overall Health Index</title>
 <link rel="stylesheet" href="css/vendor/maplibre-gl.css">
 <link rel="stylesheet" href="css/app.css">
 </head>
@@ -11,12 +11,8 @@
 <div id="app">
   <header>
     <span class="eyebrow">Open source demo</span>
-    <h1>Community Health Index</h1>
+    <h1>Overall Health Index</h1>
     <div class="country-tabs" id="country-tabs"></div>
-    <div class="hdr-right">
-      <span id="data-status">Loading…</span>
-      <button id="save-btn" disabled title="Download this page with all data embedded — runs anywhere, no server">Save portable copy</button>
-    </div>
   </header>
   <div id="banner"></div>
   <div id="main">
@@ -24,21 +20,21 @@
     <div id="mapwrap">
       <div id="map"></div>
       <div id="legend"></div>
-      <div id="loading">Loading country data from ArcGIS Online…</div>
+      <div id="loading">Loading map…</div>
     </div>
   </div>
 </div>
 
 <script src="js/vendor/maplibre-gl.js"></script>
-<!-- Placeholder replaced by the "Save portable copy" exporter with the config
-     and every country's GeoJSON, so the download works with no server. -->
-<script src="js/baked-data.js"></script>
-<!-- The indicator/weighting schema. A script rather than a fetched .json so the
-     page works when opened directly off disk as well as when served. -->
+<!-- Categories, variables and weights. -->
 <script src="config/indicators.js"></script>
+<!-- Data review notes (the "!" buttons). -->
+<script src="config/data-flags.js"></script>
+<!-- Boundaries joined to the spreadsheet by scripts/build_data.py. -->
+<script src="data/nigeria.js"></script>
 <!-- Pure scoring functions, no DOM. -->
-<script src="js/core-logic.js" id="core-logic"></script>
-<!-- Config loading, map wiring, sidebar, export. -->
+<script src="js/core-logic.js"></script>
+<!-- Map, sidebar and data flags. -->
 <script src="js/app.js"></script>
 </body>
 </html>

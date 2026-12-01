@@ -52,10 +52,10 @@ function quantileBreaks(values, classes){
   return b;
 }
 
-/** Share of `values` at or below `v`, as 0-100. The site's "healthier than X%". */
+/** Share of `values` strictly below `v`, as 0-100. The site's "healthier than X%". */
 function percentileOf(v, values){
   if (v == null || !values.length) return null;
-  var below = values.filter(function(x){ return x <= v; }).length;
+  var below = values.filter(function(x){ return x < v; }).length;
   return Math.round((below / values.length) * 100);
 }
 
@@ -83,7 +83,7 @@ function bboxOf(obj){
 /* ------------------------------------------------------- config resolution -- */
 
 /**
- * Turn the raw config/indicators.json into the runtime shape the app uses:
+ * Turn the raw config/indicators.js into the runtime shape the app uses:
  * a categories lookup and a countries lookup, with defaults filled in and
  * every indicator carrying a back-reference to its category.
  *
@@ -93,12 +93,12 @@ function bboxOf(obj){
 function resolveConfig(raw){
   var problems = [];
   if (!raw || !Array.isArray(raw.categories) || !Array.isArray(raw.countries)){
-    throw new Error('indicators.json is missing a "categories" or "countries" array.');
+    throw new Error('indicators.js is missing a "categories" or "countries" array.');
   }
 
   var categories = raw.categories.map(function(c, i){
     if (!c.id || !c.label) problems.push('Category #' + i + ' needs both an id and a label.');
-    return { id: c.id, label: c.label, short: c.short || c.label, description: c.description || '', order: i };
+    return { id: c.id, label: c.label, description: c.description || '', order: i };
   });
   var catById = {};
   categories.forEach(function(c){ catById[c.id] = c; });
@@ -122,9 +122,7 @@ function resolveConfig(raw){
         invert: ind.direction === 'inverse',
         category: isContext ? null : ind.category,
         domain: ind.domain == null ? [0, 100] : ind.domain,
-        sub: ind.subComposite || null,
         weight: ind.weight == null ? 1 : ind.weight,
-        note: ind.note || '',
         context: !!isContext
       };
     }
@@ -132,20 +130,20 @@ function resolveConfig(raw){
     countries[c.id] = {
       id: c.id,
       label: c.label || c.id,
-      service: c.service,
       nameField: c.nameField,
       unitSingular: c.unitSingular || 'region',
       unitPlural: c.unitPlural || 'regions',
       center: c.center || [0, 0],
       zoom: c.zoom || 5,
       categoryWeights: c.categoryWeights || {},
+      planned: c.planned || {},
       indicators: (c.indicators || []).map(function(i){ return prepIndicator(i, false); }),
       context: (c.context || []).map(function(i){ return prepIndicator(i, true); })
     };
     order.push(c.id);
   });
 
-  if (problems.length) throw new Error('indicators.json problems:\n  - ' + problems.join('\n  - '));
+  if (problems.length) throw new Error('indicators.js problems:\n  - ' + problems.join('\n  - '));
   return {
     categories: categories,
     catById: catById,
@@ -160,7 +158,7 @@ function resolveConfig(raw){
 
 /**
  * Resolve every 'data' domain against the actual loaded features and flag any
- * configured field the service does not actually publish. Must run once per
+ * configured field that is missing from the data. Must run once per
  * country before any scoring. Returns the list of missing indicator labels.
  */
 function prepareCountry(cfg, features){
@@ -181,86 +179,57 @@ function prepareCountry(cfg, features){
   return missing;
 }
 
+/** A category's variables that have data for this country. */
+function categoryIndicators(cfg, catId){
+  return cfg.indicators.filter(function(i){ return i.category === catId && !i.missing; });
+}
+
+/** True when a category has enough variables to be given a score. */
+function isScoredCategory(schema, cfg, catId){
+  return categoryIndicators(cfg, catId).length >= (schema.scoring.minIndicatorsPerCategory || 1);
+}
+
 /** Which categories this country can actually score, in schema order. */
 function activeCategories(schema, cfg){
-  return schema.categories.filter(function(cat){
-    return cfg.indicators.some(function(i){ return i.category === cat.id && !i.missing; });
-  });
+  return schema.categories.filter(function(cat){ return isScoredCategory(schema, cfg, cat.id); });
 }
 
 /**
- * Collapse a category's indicators into weighted slots for one region.
- * Indicators sharing a `sub` id average into a single slot, so a four-variable
- * education block does not out-vote a one-variable mortality block.
- *
- * Returns { score, slots, indicators } where score is 0-100 (null if no data).
+ * One region's 0-100 category score: the weighted mean of its variables, which
+ * all have a weight of 1 unless the config says otherwise. Null when the
+ * category has too few variables ("Not Enough Data") or no usable values.
  */
-function categoryScore(cfg, catId, props){
-  var slots = {};
-  var order = [];
-  var rows = [];
-
-  cfg.indicators.forEach(function(ind){
-    if (ind.category !== catId || ind.missing) return;
-    var g = goodness(props[ind.f], ind.resolvedDomain, ind.invert);
-    rows.push({ ind: ind, raw: props[ind.f], g: g });
-    if (g == null) return;
-
-    var key = ind.sub || ind.f;
-    if (!slots[key]){ slots[key] = { members: [], sub: ind.sub }; order.push(key); }
-    slots[key].members.push({ value: g, weight: ind.weight });
-  });
-
-  var slotEntries = order.map(function(k){
-    var s = slots[k];
-    return {
-      key: k,
-      sub: s.sub,
-      // Sub-composite members average among themselves, then the slot as a whole
-      // carries the mean of its members' weights into the category mean.
-      value: weightedMean(s.members),
-      weight: meanOf(s.members.map(function(m){ return m.weight; })) || 1
-    };
-  });
-
-  var score = weightedMean(slotEntries);
-  return {
-    score: score == null ? null : Math.round(score * 100 * 10) / 10,
-    slots: slotEntries,
-    indicators: rows
-  };
+function categoryScore(schema, cfg, catId, props){
+  if (!isScoredCategory(schema, cfg, catId)) return null;
+  var score = weightedMean(categoryIndicators(cfg, catId).map(function(ind){
+    return { value: goodness(props[ind.f], ind.resolvedDomain, ind.invert), weight: ind.weight };
+  }));
+  return score == null ? null : score * 100;
 }
 
 /**
- * Full index for one region: every category score plus the composite, which is
- * the weighted mean of the CATEGORY scores (not of all indicators pooled).
- * Categories with no usable data are returned with score null and excluded.
+ * Full index for one region: every category score plus the overall score, which
+ * is the weighted mean of the CATEGORY scores (not of all variables pooled).
+ * Unscored categories are null and excluded. Scores keep full precision and are
+ * rounded only for display.
  */
 function scoreRegion(schema, cfg, props){
   var cats = {};
-  var entries = [];
-  schema.categories.forEach(function(cat){
-    var r = categoryScore(cfg, cat.id, props);
-    cats[cat.id] = r;
+  var entries = schema.categories.map(function(cat){
+    var score = categoryScore(schema, cfg, cat.id, props);
     var w = cfg.categoryWeights[cat.id];
-    entries.push({ value: r.score, weight: w == null ? 1 : w });
+    cats[cat.id] = { score: score };
+    return { value: score, weight: w == null ? 1 : w };
   });
-  var composite = weightedMean(entries);
   return {
-    composite: composite == null ? null : Math.round(composite * 10) / 10,
+    composite: weightedMean(entries),
     categories: cats,
     scoredCategories: entries.filter(function(e){ return e.value != null && e.weight > 0; }).length
   };
 }
 
-/** Region label, with fallbacks that survive a bad table join leaving nulls. */
 function regionName(cfg, props){
-  var order = [cfg.nameField, 'State', 'adm1_name', 'Region', 'NAME', 'GEO_ID', 'OBJECTID'];
-  for (var i = 0; i < order.length; i++){
-    var v = props[order[i]];
-    if (v != null && String(v).trim() !== '') return String(v);
-  }
-  return 'Unnamed region';
+  return String(props[cfg.nameField] || 'Unnamed region');
 }
 
 /**
@@ -279,8 +248,8 @@ function regionName(cfg, props){
  *   - Every country now has exactly one region at 0 and one at 100 by
  *     construction. Those are positions, not verdicts: a 0 means "lowest here",
  *     not "no health".
- *   - Composites become strictly within-country. Guatemala's 100 and Nigeria's
- *     100 are unrelated numbers.
+ *   - Composites become strictly within-country, so scores from two countries
+ *     can't be compared.
  *   - Rank order and percentiles are untouched, because a min-max rescale is
  *     monotonic.
  * Category scores stay on the raw 0-100 goodness scale so the breakdown still
@@ -301,7 +270,7 @@ function normalizeComposites(scores, mode){
   scores.forEach(function(s){
     if (s.compositeRaw == null){ s.composite = null; return; }
     var n = (mx === mn) ? 0.5 : (s.compositeRaw - mn) / (mx - mn);
-    s.composite = Math.round(n * 100 * 10) / 10;
+    s.composite = n * 100;
   });
   return { min: mn, max: mx, applied: true };
 }
