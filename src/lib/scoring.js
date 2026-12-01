@@ -1,9 +1,9 @@
 /* =============================================================================
-   CORE LOGIC — pure functions, no DOM, no map.
+   SCORING — pure functions, no DOM, no map.
    Everything in this file is a deterministic transform over config + GeoJSON,
    which is what makes the scoring auditable and unit-testable in isolation.
 
-   Load order: this file runs before app.js and shares its global scope.
+   Load order: this file runs before the rest of src/ and shares its global scope.
    ============================================================================= */
 
 /* ---------------------------------------------------------------- helpers -- */
@@ -41,15 +41,24 @@ function weightedMean(entries){
   return den > 0 ? num / den : null;
 }
 
-/** Quantile class breaks over a value array, for `classes` equal-count bins. */
-function quantileBreaks(values, classes){
-  var sorted = values.slice().sort(function(a, b){ return a - b; });
-  var b = [];
-  for (var i = 1; i < classes; i++){
-    var idx = Math.floor((i / classes) * sorted.length);
-    b.push(sorted[Math.min(idx, sorted.length - 1)]);
-  }
-  return b;
+/** Standard deviation of every region (divides by n, because this isn't a sample of them). */
+function stdDev(values){
+  var m = meanOf(values);
+  return Math.sqrt(meanOf(values.map(function(v){ return (v - m) * (v - m); })));
+}
+
+function medianOf(values){
+  var s = values.slice().sort(function(a, b){ return a - b; }), mid = s.length >> 1;
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+/**
+ * The four breaks between the five map colors: -1.5, -0.5, +0.5 and +1.5 standard
+ * deviations from the mean. If every value is the same, all are near average.
+ */
+function sdBreaks(values){
+  var m = meanOf(values), sd = stdDev(values) || 1;
+  return [-1.5, -0.5, 0.5, 1.5].map(function(z){ return m + z * sd; });
 }
 
 /** Share of `values` strictly below `v`, as 0-100. The site's "healthier than X%". */
@@ -83,7 +92,7 @@ function bboxOf(obj){
 /* ------------------------------------------------------- config resolution -- */
 
 /**
- * Turn the raw config/indicators.js into the runtime shape the app uses:
+ * Turn the raw src/config/indicators.js into the runtime shape the app uses:
  * a categories lookup and a countries lookup, with defaults filled in and
  * every indicator carrying a back-reference to its category.
  *
@@ -223,8 +232,7 @@ function scoreRegion(schema, cfg, props){
   });
   return {
     composite: weightedMean(entries),
-    categories: cats,
-    scoredCategories: entries.filter(function(e){ return e.value != null && e.weight > 0; }).length
+    categories: cats
   };
 }
 

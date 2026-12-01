@@ -1,5 +1,24 @@
+# Mac OS Specific Files
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+.AppleDouble
+.LSOverride
+Icon
+.DocumentRevisions-V100
+.fseventsd
+
+# Other Junk to Ignore
+Thumbs.db
+.vscode/
+.idea/
+node_modules/
+.env
 ~$*
 _backup/
 _temp/
 __pycache__/
+_reference/
+_trash/
