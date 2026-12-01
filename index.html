@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Community Health Index — Guatemala &amp; Nigeria</title>
+<link rel="stylesheet" href="css/vendor/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <span class="eyebrow">Open source demo</span>
+    <h1>Community Health Index</h1>
+    <div class="country-tabs" id="country-tabs"></div>
+    <select id="layer-select" aria-label="Choose map layer"></select>
+    <div class="hdr-right">
+      <span id="data-status">Loading…</span>
+      <button id="save-btn" disabled title="Download a copy of this file with all data embedded — runs anywhere with a double-click">Save portable copy</button>
+    </div>
+  </header>
+  <div id="banner"></div>
+  <div id="main">
+    <div id="sidebar"><div id="sidebar-content"></div></div>
+    <div id="mapwrap">
+      <div id="map"></div>
+      <div id="loading">Loading country data from ArcGIS Online…</div>
+    </div>
+  </div>
+</div>
+
+<script src="js/vendor/leaflet.js"></script>
+<script src="js/baked-data.js"></script>
+<!-- ============ CORE LOGIC (pure, no DOM) ============ -->
+<script src="js/core-logic.js" id="core-logic"></script>
+<!-- ============ APP ============ -->
+<script src="js/app.js"></script>
+</body>
+</html>
