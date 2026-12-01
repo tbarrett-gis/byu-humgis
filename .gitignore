@@ -1,0 +1,5 @@
+.DS_Store
+~$*
+_backup/
+_temp/
+__pycache__/
