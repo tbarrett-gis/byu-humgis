@@ -13,7 +13,7 @@ window.CHI_FLAGS = {
   nigeria: [
     /* ---- red ---- */
     { level: "error", fields: ["child_breastfed"], title: "Ekiti is negative (-35.1%)",
-      detail: "A percentage can't be below 0. DHS tables put small-sample estimates in parentheses, and Excel can read (35.1) as -35.1, so the real value may be 35.1. Please check the source, and whether other parentheses were lost. Shown as supplied; scored as 0 because scores can't go below 0." },
+      detail: "A percentage can't be below 0. DHS tables put small-sample estimates in parentheses, and Excel can read (35.1) as -35.1, so the real value may be 35.1. Please check the source, and whether other parentheses were lost. Shown as supplied; scored as 0 because scores can't go below 0. It also shifts this map's average and color groups." },
     { level: "error", fields: ["edu_participation"], title: "FCT (12.9%) and Sokoto (1.6%) look too low",
       detail: "FCT's adult literacy is 95.3% for men and 87.7% for women. Please check both values against the source." },
     { level: "error", fields: ["healthcare_afford"], title: "Ondo (13.1%) may be wrong",

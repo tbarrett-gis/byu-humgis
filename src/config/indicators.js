@@ -10,7 +10,7 @@
    weight     1 by default, as are the country's categoryWeights
    planned    docx variables marked NA: listed in the sidebar, never scored
 
-   Data questions for review live in config/data-flags.js.
+   Data questions for review live in src/config/data-flags.js.
    ============================================================================= */
 
 window.CHI_CONFIG = {
