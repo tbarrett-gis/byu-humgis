@@ -22,3 +22,10 @@ _temp/
 __pycache__/
 _reference/
 _trash/
+docs/
+
+# Built site (npm run build)
+dist/
+
+# Deploy zips
+*.zip
