@@ -6,49 +6,97 @@ on category scores. All index data is hosted with the site. The basemap
 
 ## Run it
 
-    cd path/to/this/folder          # the folder containing index.html
-    python3 -m http.server 8000 --bind 127.0.0.1
+You need [Node.js](https://nodejs.org) 20.19 or later. In the project folder:
 
-Then open http://localhost:8000. Run the `cd` line first: the server shares
-whichever folder it starts in. `--bind 127.0.0.1` keeps it private to your
-computer.
+    npm install          # first time, and after package.json changes
+    npm run dev
 
-There is no build step for the site. To deploy, upload `index.html`, `public/`
-and `src/`, keeping the same folders.
+Then open http://localhost:5173. Saved changes show up straight away, usually
+without reloading the page. Press Ctrl+C to stop. The dev server is only open to
+your own computer.
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Starts the site for development |
+| `npm run typecheck` | Checks the TypeScript for mistakes |
+| `npm run build` | Checks the TypeScript, then builds the site into `dist/` |
+| `npm run preview` | Serves `dist/` at http://localhost:4173 to check it |
+
+## Deploy
+
+The live site is https://birdseye.byu.edu/humgis/. It has two pages:
+
+| Address | Page |
+| --- | --- |
+| `/humgis/` | Welcome page and tour |
+| `/humgis/health-atlas/` | The map, with no intro |
+
+**Upload the contents of `dist/`, never `src/`.** Browsers can't run TypeScript or
+JSX, so `src/` only works through `npm run dev`. `npm run build` turns it into
+plain HTML, CSS and JavaScript in `dist/`.
+
+1. On the Mac, build the site and zip it:
+
+        npm run build
+        cd dist && zip -r ../humgis-site.zip . && cd ..
+
+2. Back up the server's current `humgis` folder (v2), for example to Box.
+3. Copy `humgis-site.zip` to the Windows computer, for example through Box.
+4. Empty the server's `humgis` folder, then unzip into it. It should contain:
+
+        index.html          welcome page
+        health-atlas/       map page (its own index.html)
+        assets/             the app's code and styles
+        brand/              BYU logo
+
+5. Open both addresses and check that the map loads.
+
+Emptying the folder first matters. Each build gives `assets/` new file names, and old
+v2 files left behind would stay public. The server needs no setup: each page is a
+real folder with an `index.html`, and every path is relative, so the same `dist/`
+also works in another folder or at a domain's root. `humgis-site.zip` is only for
+copying, so don't commit it.
 
 ## Files
 
-The site (everything that gets deployed):
-
-    index.html                  loads the scripts in order
-    public/
-      brand/                    official BYU monograms
-      data/nigeria/             GENERATED (don't edit)
-        states.js               boundaries + data
-        map-extras.js           country border and state name positions
-      vendor/maplibre/          MapLibre GL JS 5.6.1 (don't edit)
+    index.html                  welcome page shell; Vite adds the scripts
+    health-atlas/index.html     map page shell (same app)
+    package.json                commands and libraries (npm)
+    vite.config.ts, tsconfig.json
+    public/brand/               official BYU monogram, copied as it is
     src/
-      main.js                   startup
+      main.tsx                  startup
+      App.tsx                   the page, and what it's showing
+      types.ts                  shared TypeScript types
       config/
-        indicators.js           categories, variables, directions and weights
-        data-flags.js           notes behind the red and orange "!" buttons
+        indicators.ts           categories, variables, directions and weights
+        data-flags.ts           notes behind the red and orange "!" buttons
+      data/nigeria/             GENERATED (don't edit)
+        states.json             boundaries + data
+        map-extras.json         country border and state name positions
       lib/
-        scoring.js              scoring and statistics functions
-        layers.js               values, color groups and stats for each layer
-        state.js                what the page is showing
-        format.js               text and number formatting
+        scoring.ts              scoring and statistics (no page or map code)
+        models.ts               loads the config and data, and scores each country
+        layers.ts               values, color groups and stats for each layer
+        format.ts               number formatting
+        route.ts                the two pages, and the site's root folder
+        globe.ts                keeps the dot globe and the map's globe in step
+      state/atlas.ts            shared page state (useAtlas) and intro stages
       map/
-        map.js                  state layers, hover and click, camera
-        basemap.js              basemap and terrain
-        colors.js               map and bar colors, and transparency
+        MapView.tsx             the map component
+        state-layers.ts         states, border and names on the map
+        basemap.ts              basemap and terrain
+        buttons.ts              gear and help buttons under the zoom buttons
+        camera.ts               moving the map
+        colors.ts               map and bar colors, and transparency
       components/
-        header.js               country tabs
-        drawer.js               puts the drawer together
-        summary.js              summary bar, legend and statistics
-        categories.js           categories, variables and context
-        bars.js                 color bars and layer buttons
-        flags.js                data flags
-        controls.js             clicks and keyboard
+        Intro.tsx               welcome page and tour
+        DotGlobe.tsx            the welcome page's dot globe
+        Explainer.tsx           "How to Read the Atlas" pop-up
+        Drawer.tsx, Summary.tsx, Categories.tsx, VariableRow.tsx, Context.tsx
+        StatsPanel.tsx          right panel: Ranking.tsx and Stats.tsx
+        WeightsPanel.tsx        gear panel (models not built yet)
+        Header.tsx, Bar.tsx, Flags.tsx, Toggle.tsx
       styles/app.css            styles
 
 Data sources, scripts and docs (not deployed):
@@ -57,19 +105,26 @@ Data sources, scripts and docs (not deployed):
                                 (the CSV is only kept to compare with the XLSX)
     scripts/build_data.py       joins the spreadsheet to the boundaries
     scripts/build_map_extras.py rebuilds the border and name positions
+    scripts/build_globe_dots.mjs rebuilds the welcome globe's land dots
+                                (Natural Earth land, public domain)
     docs/design.md              colors, type, logo and map choices
     CHANGELOG.md                what changed in each version
 
-The folders are ready for React, but this is still a plain JavaScript site. The
-scripts share one global scope, so **keep their order in `index.html`**, and add
-a script tag for any new file. In React, imports will replace the script tags,
-npm will replace `public/vendor/`, and the generated data can become JSON.
+This is a React + TypeScript site built with Vite. MapLibre GL JS comes from npm.
+The scoring code doesn't change its inputs, so other weighting models can build
+their own scores from the same data. To add a country, add it to
+`src/config/indicators.ts`, add its data files, and list them in `src/lib/models.ts`.
 
 Git ignores these folders, so **they aren't backed up to GitHub**:
 
+    node_modules/               libraries installed by npm install
+    dist/                       the built site
+    *.zip                       deploy zips
     _temp/                      new files to sort
-    _reference/                 background reading (the SoVI guide)
+    _reference/                 background reading
     _trash/                     files to check, then delete
+    docs/                       new files only (design.md is already tracked);
+                                the SoVI and PCA recipe PDFs stay local and on Box
 
 ## Update the data
 
@@ -105,7 +160,7 @@ Equal weighting is temporary and isn't a scientific weighting method. Life
 expectancy and population can be mapped but aren't scored. "Average across 37
 states" is a simple average, not weighted by population.
 
-`finalNormalization` in `src/config/indicators.js` is `"none"`, so the overall score
+`finalNormalization` in `src/config/indicators.ts` is `"none"`, so the overall score
 equals the category average. `"minmax-within-country"` would stretch overall
 scores so the lowest state is 0 and the highest is 100.
 
@@ -116,17 +171,17 @@ Colors show how far each state is from the average, in standard deviations (SD).
 
 | Color group | Distance from average |
 | --- | --- |
-| Much worse | more than 1.5 SD worse |
+| Much Worse | more than 1.5 SD worse |
 | Worse | 0.5 to 1.5 SD worse |
-| Near average | within 0.5 SD |
+| Near Average | within 0.5 SD |
 | Better | 0.5 to 1.5 SD better |
-| Much better | more than 1.5 SD better |
+| Much Better | more than 1.5 SD better |
 
 Unscored maps use "lower" and "higher" instead. Breaks are recalculated for each
-country and variable (`sdBreaks` in `src/lib/scoring.js`), with every state counted
+country and variable (`sdBreaks` in `src/lib/scoring.ts`), with every state counted
 equally. Some maps don't use all five colors.
 
-**Colors compare states within one country.** "Near average" doesn't always mean
+**Colors compare states within one country.** "Near Average" doesn't always mean
 good, and colors can't be compared between countries. They don't show statistical
 significance or account for survey error. Colors use the supplied values, while
 scores are still limited to 0-100.
@@ -141,13 +196,35 @@ Add `?flags=off` to the site address to hide every flag when presenting.
 
 ## Map notes
 
-- The overall index is shown by default. Click a category's "Show this category
-  on the map" button or any variable to map it. Click a state for its scores, and
-  press Escape to go back.
+- **Welcome page:** navy header and footer, the title and "Take a Tour" on the
+  left, and a spinning dot globe on the right with the atlas's countries in BYU
+  blue. The globe's countries come from the config, so new countries appear
+  automatically. An "Available Now" list of countries is built but hidden: set
+  `SHOW_COUNTRIES` in `src/components/Intro.tsx` to show it.
+- **Tour:** the footer slides away, the header shrinks into the map's header, the
+  text fades, and the drawer slides in while the dot globe moves onto the map's
+  globe (measured, so they match exactly). After a short beat, the explainer's
+  navy fade covers the page, and the dot globe cross-fades into the real globe
+  underneath it (`src/lib/globe.ts` keeps their spin in step). Closing the
+  explainer zooms to the country. Timings: `MOVE` and `BEAT` in `src/App.tsx`.
+  To skip the intro, link to `health-atlas/`. Settings such as `?flags=off`
+  carry over between pages. With reduced motion turned on, the globe doesn't
+  spin and the animations become quick fades. Edit the tour text in
+  `src/components/Intro.tsx` and `src/components/Explainer.tsx`.
+- **Map names:** country, sea and state names are hidden on the whole-globe view
+  and fade in as you zoom closer (`LABEL_FADE` in `src/map/basemap.ts`).
+- **Categories:** one opens at a time, and opening it maps it. Its variables map
+  themselves. Closing it, "Back to the Overall Index" or Escape returns to the
+  overall index.
+- **Summary box:** always shows what's on the map. Click it or "Rankings and
+  Statistics" for the right panel, which follows the map. Closing the open
+  category also closes it. On phones it slides up from the bottom.
+- **Escape** closes one thing at a time: the explainer, a flag note, the gear
+  panel, the statistics panel, the open category, then the selected state.
+- **Map buttons:** under the zoom buttons, the gear shows the weighting models
+  (only equal weights work so far), and (?) reopens the explainer.
 - `fitTo()` uses `easeTo`, not `flyTo`. `flyTo` zooms out far enough to load very
-  large basemap tiles.
-- The summary at the top of the drawer is also the map legend. It always shows
-  what's on the map. Click it for color groups and statistics.
+  large basemap tiles. The tour's globe view loads them once.
 - Country tabs stay hidden until more than one country is configured.
 
 ## Status and next steps
@@ -157,16 +234,15 @@ flagged data, and equal weighting is temporary.
 
 1. Get Spencer's answers on the flags, the wealth groups, the regression outcome
    and the model documentation.
-2. Move the site to React + TypeScript.
-3. Compare equal weights, SoVI/PCA and regression, and add a model switch.
-4. Add user data import, with Supabase if it's needed.
+2. Compare equal weights, SoVI/PCA and regression, and add a model switch.
+3. Add user data import, with Supabase if it's needed.
 
 Before launch:
 
 - Confirm reuse rights for the state boundaries, or use an openly licensed set.
 - Ask BYU Brand & Creative about using the monogram alone.
 - Check the map credit rules. The credits start closed behind the (i) button.
-- Decide whether the notes in `src/config/data-flags.js` can be public. `?flags=off`
-  hides the buttons, but the notes can still be read in that file.
+- Decide whether the notes in `src/config/data-flags.ts` can be public. `?flags=off`
+  hides the buttons, but the notes are still in the site's JavaScript.
 - Publish only the site files, not the whole repo.
 - Test on a real phone and in other browsers, and add a favicon.
